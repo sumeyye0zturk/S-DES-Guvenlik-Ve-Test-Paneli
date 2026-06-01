@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>S-DES Tam Sistem</title>
+<style>
+    body { font-family: Arial; padding: 20px; }
+    input, button { margin: 5px; padding: 5px; }
+    #output { margin-top: 20px; white-space: pre-line; }
+</style>
+</head>
+<body>
+
+<h2>S-DES Güvenlik ve Test Paneli</h2>
+
+<label>Plaintext (8 bit):</label>
+<input type="text" id="plain"><br>
+
+<label>Ciphertext (8 bit):</label>
+<input type="text" id="cipher"><br>
+
+<label>Key (10 bit):</label>
+<input type="text" id="key"><br>
+
+<button onclick="encryptUI()">Şifrele</button>
+<button onclick="decryptUI()">Şifre Çöz</button>
+<button onclick="bruteForce()">Brute Force</button>
+<button onclick="testCalistir()">Test</button>
+<button onclick="diferansiyelAnaliz()">Diferansiyel Analiz</button>
+
+
+<div id="output"></div>
+
+<script>
+
+// --- SABİTLER ---
+const P10 = [3,5,2,7,4,10,1,9,8,6];
+const P8 = [6,3,7,4,8,5,10,9];
+const P4 = [2,4,3,1];
+const IP = [2,6,3,1,4,8,5,7];
+const IP_INV = [4,1,3,5,7,2,8,6];
+const EP = [4,1,2,3,2,3,4,1];
+
+const S0 = [
+    [1,0,3,2],[3,2,1,0],[0,2,1,3],[3,1,3,2]
+];
+
+const S1 = [
+    [0,1,2,3],[2,0,1,3],[3,0,1,0],[2,1,0,3]
+];
+
+// --- INPUT DOĞRULAMA ---
+function validateBinary(input, length){
+    if(!input){
+        return "Boş alan bırakılamaz!";
+    }
+    if(input.length !== length){
+        return `${length} bit olmalı!`;
+    }
+    if(!/^[01]+$/.test(input)){
+        return "Sadece 0 ve 1 girilmeli!";
+    }
+    return null;
+}
+
+// --- TEMEL FONKSİYONLAR ---
+function permute(arr, table){
+    return table.map(i => arr[i-1]);
+}
+
+function shiftLeft(bits, n){
+    let b = bits.slice();
+    for(let i=0;i<n;i++) b.push(b.shift());
+    return b;
+}
+
+// --- ANAHTAR ---
+function altAnahtarUret(key){
+    let p10 = permute(key, P10);
+    let L = shiftLeft(p10.slice(0,5),1);
+    let R = shiftLeft(p10.slice(5),1);
+
+    let K1 = permute(L.concat(R), P8);
+
+    L = shiftLeft(L,2);
+    R = shiftLeft(R,2);
+
+    let K2 = permute(L.concat(R), P8);
+
+    return {K1, K2};
+}
+
+// --- SBOX ---
+function sbox(bits, box){
+    let row = parseInt("" + bits[0] + bits[3],2);
+    let col = parseInt("" + bits[1] + bits[2],2);
+    let val = box[row][col].toString(2).padStart(2,'0');
+    return val.split('').map(Number);
+}
+
+// --- fK ---
+function fK(bits, key){
+    let L = bits.slice(0,4);
+    let R = bits.slice(4);
+
+    let EP_R = permute(R, EP);
+    let XOR = EP_R.map((b,i)=> b ^ key[i]);
+
+    let left = sbox(XOR.slice(0,4), S0);
+    let right = sbox(XOR.slice(4), S1);
+
+    let P4_out = permute(left.concat(right), P4);
+
+    let newL = L.map((b,i)=> b ^ P4_out[i]);
+
+    return newL.concat(R);
+}
+
+// --- ENCRYPT ---
+function sifrele(text, key){
+    let {K1, K2} = altAnahtarUret(key);
+
+    let bits = permute(text, IP);
+    bits = fK(bits, K1);
+    bits = bits.slice(4).concat(bits.slice(0,4));
+    bits = fK(bits, K2);
+
+    return permute(bits, IP_INV);
+}
+
+// --- DECRYPT ---
+function sifreCoz(text, key){
+    let {K1, K2} = altAnahtarUret(key);
+
+    let bits = permute(text, IP);
+    bits = fK(bits, K2);
+    bits = bits.slice(4).concat(bits.slice(0,4));
+    bits = fK(bits, K1);
+
+    return permute(bits, IP_INV);
+}
+
+// --- UI ---
+function encryptUI(){
+    let p = document.getElementById("plain").value;
+    let k = document.getElementById("key").value;
+
+    let err1 = validateBinary(p, 8);
+    let err2 = validateBinary(k, 10);
+
+    if(err1 || err2){
+        document.getElementById("output").innerHTML = err1 || err2;
+        return;
+    }
+
+    let result = sifrele(p.split('').map(Number), k.split('').map(Number)).join('');
+    document.getElementById("output").innerHTML = "Cipher: " + result;
+}
+
+function decryptUI(){
+    let c = document.getElementById("cipher").value;
+    let k = document.getElementById("key").value;
+
+    let err1 = validateBinary(c, 8);
+    let err2 = validateBinary(k, 10);
+
+    if(err1 || err2){
+        document.getElementById("output").innerHTML = err1 || err2;
+        return;
+    }
+
+    let result = sifreCoz(c.split('').map(Number), k.split('').map(Number)).join('');
+    document.getElementById("output").innerHTML = "Plain: " + result;
+}
+
+// --- BRUTE FORCE ---
+function bruteForce(){
+    let plain = document.getElementById("plain").value;
+    let target = document.getElementById("cipher").value;
+
+    let err1 = validateBinary(plain, 8);
+    let err2 = validateBinary(target, 8);
+
+    if(err1 || err2){
+        document.getElementById("output").innerHTML = err1 || err2;
+        return;
+    }
+
+    let start = performance.now();
+    let keys = [];
+
+    for(let i=0;i<1024;i++){
+        let key = i.toString(2).padStart(10,'0');
+
+        let result = sifrele(
+            plain.split('').map(Number),
+            key.split('').map(Number)
+        ).join('');
+
+        if(result === target){
+            keys.push(key);
+        }
+    }
+
+    let end = performance.now();
+
+    document.getElementById("output").innerHTML =
+        `Bulunan anahtar sayısı: ${keys.length}\n` +
+        keys.join('\n') +
+        `\nSüre: ${(end-start).toFixed(2)} ms`;
+}
+
+// --- TEST ---
+function testCalistir(){
+    let key = document.getElementById("key").value;
+    let plain = document.getElementById("plain").value;
+
+    let err1 = validateBinary(plain, 8);
+    let err2 = validateBinary(key, 10);
+
+    if(err1 || err2){
+        document.getElementById("output").innerHTML = err1 || err2;
+        return;
+    }
+
+    let result = sifrele(
+        plain.split('').map(Number),
+        key.split('').map(Number)
+    ).join('');
+
+    document.getElementById("output").innerHTML =
+        "Test sonucu: " + result;
+}
+
+// --- DİFERANSİYEL ANALİZ ---
+function diferansiyelAnaliz(){
+
+    let key = document.getElementById("key").value;
+    let p1 = document.getElementById("plain").value;
+
+    let err1 = validateBinary(p1, 8);
+    let err2 = validateBinary(key, 10);
+
+    if(err1 || err2){
+        document.getElementById("output").innerHTML = err1 || err2;
+        return;
+    }
+
+    let p2 = p1.slice(0,7) + (p1[7] === "0" ? "1" : "0");
+
+    let c1 = sifrele(p1.split('').map(Number), key.split('').map(Number)).join('');
+    let c2 = sifrele(p2.split('').map(Number), key.split('').map(Number)).join('');
+
+    // XOR farkını hesapla ve bit sayısını bul
+    let farkSayisi = 0;
+    let xorString = "";
+
+    for(let i = 0; i < 8; i++){
+        let xor = c1[i] ^ c2[i];
+        xorString += xor;
+        if(xor === 1) farkSayisi++;
+    }
+
+    document.getElementById("output").innerHTML =
+        `P1: ${p1} → ${c1}\n` +
+        `P2: ${p2} → ${c2}\n` +
+        `XOR: ${xorString}\n` +
+        `Cipherlar arası bit farkı: ${farkSayisi}`;
+}
+
+</script>
+
+</body>
+</html>
